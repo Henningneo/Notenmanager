@@ -17,6 +17,12 @@ service cloud.firestore {
       allow get: if docId == 'list';
       allow write: if docId == 'list' && request.auth != null && request.auth.uid == 'HUMTWpEcbbWUmrXqmum1bv3JPRK2';
     }
+    // Mitteilungen vom Entwickler an alle: lesen darf jeder, schreiben nur das Admin-Konto.
+    // "list" ist die echte Liste, "beta" die Testliste der Beta-Version.
+    match /nm-news/{docId} {
+      allow get: if docId in ['list', 'beta'];
+      allow write: if docId in ['list', 'beta'] && request.auth != null && request.auth.uid == 'HUMTWpEcbbWUmrXqmum1bv3JPRK2';
+    }
     // Code ändern: Vermerk "alter Code -> neuer Code". Anlegen darf nur, wer den alten Code kennt
     // (die Prüfsumme des mitgeschickten alten Codes muss die Dokument-ID sein). Danach unveränderlich.
     match /nm-moves/{h} {

@@ -195,6 +195,15 @@ body.forecast #app { outline: 2px dashed var(--warn); outline-offset: 6px; borde
 .modal { width: 100%; max-width: 380px; display: grid; gap: 12px; }
 .modal p { margin: 0; }
 .modal .actions { justify-content: flex-end; }
+.modal.news { max-width: 540px; max-height: calc(100vh - 32px); overflow: auto; }
+.news-item { display: grid; gap: 4px; }
+.news-item + .news-item { border-top: 1px solid var(--line); padding-top: 12px; }
+.news-item h3 { margin: 0; font-size: 1.02rem; }
+.news-text { line-height: 1.5; overflow-wrap: anywhere; margin-top: 2px; }
+.news-text a { color: var(--accent); }
+.news-adm { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.news-adm + .news-adm { border-top: 1px solid var(--line); padding-top: 12px; }
+.news-adm .news-item { flex: 1 1 260px; }
 .edit-note { font-size: .82rem; color: var(--accent); font-weight: 600; }
 .kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 18px; margin: 0; }
 .kv div { min-width: 0; }
@@ -349,6 +358,14 @@ nav.tabs .t-short { display: none; }
   </div>
 </div>
 
+<div class="modal-bg" id="news-modal" data-action="news-dismiss" hidden>
+  <div class="modal card news" role="dialog" aria-modal="true" aria-labelledby="news-title">
+    <h2 id="news-title">Neue Mitteilung</h2>
+    <div id="news-body" class="grid" style="gap:12px"></div>
+    <p class="muted small">Alle Mitteilungen findest du später unter Optionen, Mitteilungen.</p>
+    <div class="actions"><button class="btn primary" data-action="news-dismiss">Verstanden</button></div>
+  </div>
+</div>
 <script>
 "use strict";
 /* ================= Konstanten ================= */
@@ -455,6 +472,7 @@ function migrate(s) {
   out.seminar = Object.assign({ arbeit: null, praes: null }, s.seminar || {});
   out.subjects = Array.isArray(s.subjects) ? s.subjects.map(fixSubject) : [];
   out.ums = uMigrate(s.ums);
+  out.newsSeen = Array.isArray(s.newsSeen) ? s.newsSeen.filter(x => typeof x === "string").slice(-300) : [];
   out.exams = Array.isArray(s.exams) && s.exams.length === 5 ? s.exams.map(e => Object.assign({ subjectId: null, points: null, zusatz: null, art: "schriftlich" }, e)) : d.exams;
   return out;
 }
@@ -1302,6 +1320,7 @@ function optGroups() {
     { k: "allgemein", t: "Allgemein", d: u ? "Jahrgangsstufe, Richtung, Rundung" : "Jahrgangsstufen, Halbjahr", i: OI('<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>') },
     { k: "daten", t: "Daten und Backup", d: "Sichern und einspielen", i: OI('<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>') },
     { k: "modus", t: "Modus", d: u ? "Unter- und Mittelstufe" : "Oberstufe", i: OI('<path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>') },
+    { k: "mitteilungen", t: "Mitteilungen", d: "Neuigkeiten zum Notenmanager", i: OI('<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>') },
     { k: "sicherheit", t: "Sicherheit", d: "Anmeldungen, Passwort, Code", i: OI('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>') }
   ];
 }
@@ -1317,6 +1336,7 @@ function viewOptions() {
   else if (g.k === "allgemein") h += isUms() ? umsOptGeneral() : osOptGeneral();
   else if (g.k === "daten") h += viewDataCard();
   else if (g.k === "modus") h += viewModeCard();
+  else if (g.k === "mitteilungen") h += viewNews();
   else h += viewSecurity();
   return h + "</div></section>";
 }
@@ -1910,6 +1930,19 @@ document.addEventListener("click", e => {
       try { navigator.clipboard.writeText(txt).then(() => toast("Code kopiert: " + txt), () => toast("Kopieren nicht möglich – Code: " + txt)); } catch (err) { toast("Code: " + txt); }
       return;
     }
+    case "news-dismiss": if (el.id === "news-modal" && e.target !== el) return; dismissNews(); return;
+    case "news-refresh": news = null; ui.newsErr = false; ui.newsLoading = false; render(); return;
+    case "news-send": newsSubmit(); return;
+    case "news-cancel": ui.newsDraft = null; render(); return;
+    case "news-edit": { const i = news && news.items.find(x => x.id === el.dataset.id); if (!i) return; ui.newsDraft = { id: i.id, title: i.title, text: i.text, renew: false }; ui.newsConfirmDel = null; render(); const c = document.getElementById("mitteilungen"); if (c) c.scrollIntoView({ block: "start" }); return; }
+    case "news-del-ask": ui.newsConfirmDel = el.dataset.id; render(); return;
+    case "news-del-cancel": ui.newsConfirmDel = null; render(); return;
+    case "news-del": {
+      const id = el.dataset.id; if (ui.newsBusy) return;
+      ui.newsBusy = true; render();
+      writeNews(list => list.filter(i => i.id !== id)).then(() => { ui.newsConfirmDel = null; if (ui.newsDraft && ui.newsDraft.id === id) ui.newsDraft = null; toast("Mitteilung gelöscht"); }, err => toast(err.message)).finally(() => { ui.newsBusy = false; render(); });
+      return;
+    }
     case "logout": document.getElementById("logout-modal").hidden = false; document.querySelector('#logout-modal [data-action="logout-cancel"].btn').focus(); return;
     case "logout-cancel": if (el.id === "logout-modal" && e.target !== el) return; document.getElementById("logout-modal").hidden = true; return;
     case "logout-confirm": document.getElementById("logout-modal").hidden = true; logout(); toast("Abgemeldet"); return;
@@ -2225,6 +2258,151 @@ async function login(code, remember, resumed, pw, savedKey) {
   await openProfile();
   recordLogin(session, resumed ? "open" : "login");
 }
+/* ================= Mitteilungen vom Entwickler ================= */
+// Ein Dokument mit allen Mitteilungen: lesen darf jeder, schreiben nur das Admin-Konto (Firestore-Regeln).
+// Der Text ist nicht verschlüsselt. Welche Mitteilungen schon gelesen sind, steht im verschlüsselten Profil
+// (state.newsSeen) und gilt damit für das Konto auf allen Geräten.
+const NEWS_DOC = "nm-news/beta", NEWS_POPUP_DAYS = 90, NEWS_MAX = 100;
+let news = null; // { items: [{ id, t, e, title, text }] } neueste zuerst, oder null (noch nicht geladen)
+function newsClean(list) {
+  return (Array.isArray(list) ? list : []).filter(i => i && i.id && i.t)
+    .map(i => ({ id: String(i.id), t: +i.t || 0, e: +i.e || 0, title: String(i.title || "").slice(0, 80), text: String(i.text || "").slice(0, 2000) }))
+    .sort((a, b) => b.t - a.t);
+}
+async function fetchNews() {
+  const x = await lookupDoc(NEWS_DOC);
+  if (x === undefined) return false;
+  news = { items: newsClean(x && x.items) };
+  return true;
+}
+function loadNewsView() {
+  if (news || ui.newsLoading || ui.newsErr) return;
+  ui.newsLoading = true;
+  fetchNews().then(ok => {
+    ui.newsLoading = false; ui.newsErr = !ok;
+    if (session && !ui.edit && (currentTab() === "admin" || (currentTab() === "optionen" && ui.optSec === "mitteilungen"))) render();
+  });
+}
+function newsSeen() { const x = realState().newsSeen; return Array.isArray(x) ? x : []; }
+function newsUnread() {
+  if (!news) return [];
+  const seen = newsSeen(), from = Date.now() - NEWS_POPUP_DAYS * 86400000;
+  return news.items.filter(i => i.t > from && !seen.includes(i.id));
+}
+function newsText(t) {
+  return esc(t).replace(/https?:\/\/[^\s<]*[^\s<.,;:!?)]/g, u => '<a href="' + u + '" target="_blank" rel="noopener">' + u + "</a>").replace(/\n/g, "<br>");
+}
+function newsItemHtml(i) {
+  return '<article class="news-item"><h3>' + esc(i.title || "Mitteilung") + '</h3><span class="muted small">' + fmtStamp(i.t) + (i.e ? " · bearbeitet am " + fmtStamp(i.e) : "") + "</span>" +
+    (i.text ? '<div class="news-text">' + newsText(i.text) + "</div>" : "") + "</article>";
+}
+// Nach dem ersten Kontakt mit dem Server (das Profil ist dann auf dem neuesten Stand): Ungelesenes einmal zeigen
+async function checkNews(my) {
+  if (!(await fetchNews()) || session !== my) return;
+  ui.newsErr = false;
+  showNewsPopup();
+  if (!ui.edit && (currentTab() === "admin" || (currentTab() === "optionen" && ui.optSec === "mitteilungen"))) render();
+}
+function showNewsPopup() {
+  const list = newsUnread(), m = document.getElementById("news-modal");
+  if (!list.length || !m || !m.hidden) return;
+  document.getElementById("news-title").textContent = list.length === 1 ? "Neue Mitteilung" : list.length + " neue Mitteilungen";
+  document.getElementById("news-body").innerHTML = list.map(newsItemHtml).join("");
+  m.dataset.ids = list.map(i => i.id).join(",");
+  m.hidden = false;
+  const b = m.querySelector(".btn"); if (b) b.focus();
+}
+// Wegklicken: gilt für dieses Konto als gelesen (wird mit dem Profil gespeichert, auch im Prognosemodus)
+function dismissNews() {
+  const m = document.getElementById("news-modal");
+  if (!m || m.hidden) return;
+  m.hidden = true;
+  const ids = (m.dataset.ids || "").split(",").filter(Boolean);
+  m.dataset.ids = "";
+  if (!session || !ids.length) return;
+  const st = realState();
+  st.newsSeen = newsSeen().filter(x => !ids.includes(x)).concat(ids).slice(-300);
+  st.updatedAt = Date.now();
+  if (forecast) state.newsSeen = st.newsSeen.slice();
+  saveLocal(); scheduleRemote();
+}
+function hideNewsPopup() { const m = document.getElementById("news-modal"); if (m) { m.hidden = true; m.dataset.ids = ""; } }
+function viewNews() {
+  loadNewsView();
+  let h = '<section class="card"><div class="card-head"><div><h2>Alle Mitteilungen</h2><span class="muted small">Neuigkeiten und Hinweise zum Notenmanager. Eine neue Mitteilung erscheint einmal, wenn du dich das nächste Mal anmeldest.</span></div>' +
+    '<button class="btn sm" data-action="news-refresh"' + (ui.newsLoading ? " disabled" : "") + ">" + (ui.newsLoading ? "Lädt …" : "Aktualisieren") + "</button></div>";
+  if (!news) h += '<p class="muted small" style="margin:0">' + (ui.newsErr ? "Ohne Verbindung nicht verfügbar." : "Wird geladen …") + "</p>";
+  else if (!news.items.length) h += '<p class="muted small" style="margin:0">Bisher gibt es keine Mitteilungen.</p>';
+  else h += '<div class="grid" style="gap:14px">' + news.items.map(newsItemHtml).join("") + "</div>";
+  return h + "</section>";
+}
+/* ---- Admin: Mitteilungen schreiben, bearbeiten, löschen ---- */
+function newsKeepDraft() {
+  const t = document.getElementById("news-title-in");
+  if (!t) return;
+  const r = document.getElementById("news-renew");
+  ui.newsDraft = { id: ui.newsDraft ? ui.newsDraft.id : null, title: t.value, text: (document.getElementById("news-text-in") || {}).value || "", renew: !!(r && r.checked) };
+}
+async function writeNews(change) {
+  const d = await getDb();
+  if (!d) throw new Error("Keine Verbindung zur Datenbank. Versuch es später nochmal.");
+  await getAuthApi();
+  if (!isFbAdmin()) throw new Error("Melde dich zuerst oben mit deinem Admin-Konto an.");
+  if (!(await fetchNews())) throw new Error("Die Mitteilungen konnten nicht geladen werden. Versuch es nochmal.");
+  const items = newsClean(change(news.items.slice())).slice(0, NEWS_MAX);
+  try { await d.doc(NEWS_DOC).set({ v: 1, updatedAt: Date.now(), items }); }
+  catch (err) { throw new Error(err && err.code === "invalid_argument" ? "Keine Berechtigung. Melde dich oben erneut als Admin an (und prüfe, ob die Firestore-Regeln für Mitteilungen veröffentlicht sind)." : "Speichern fehlgeschlagen. Versuch es nochmal."); }
+  news = { items };
+}
+function newsSubmit() {
+  newsKeepDraft();
+  const dr = ui.newsDraft || {}, title = String(dr.title || "").trim(), text = String(dr.text || "").trim();
+  if (!title) { toast("Gib der Mitteilung einen Titel."); return; }
+  if (ui.newsBusy) return;
+  const now = Date.now();
+  ui.newsBusy = true; render();
+  writeNews(list => {
+    if (!dr.id) return [{ id: uid(), t: now, e: 0, title, text }].concat(list);
+    const old = list.find(i => i.id === dr.id);
+    if (!old) throw new Error("Diese Mitteilung gibt es nicht mehr.");
+    if (dr.renew) return [{ id: uid(), t: now, e: 0, title, text }].concat(list.filter(i => i !== old));
+    return list.map(i => i === old ? Object.assign({}, i, { title, text, e: now }) : i);
+  }).then(() => { toast(!dr.id ? "Mitteilung gesendet. Alle sehen sie beim nächsten Anmelden." : dr.renew ? "Geändert und allen noch einmal angezeigt" : "Mitteilung geändert"); ui.newsDraft = null; },
+    err => toast(err.message)).finally(() => { ui.newsBusy = false; render(); });
+}
+function viewNewsAdmin() {
+  loadNewsView();
+  const fb = isFbAdmin(), busy = !!ui.newsBusy, dis = !fb || busy ? " disabled" : "";
+  const d = ui.newsDraft || { id: null, title: "", text: "", renew: false };
+  const ed = d.id && news ? news.items.find(i => i.id === d.id) : null;
+  let h = '<section class="card" id="mitteilungen"><div class="card-head"><div><h2>' + (ed ? "Mitteilung bearbeiten" : "Mitteilung an alle") + '</h2><span class="muted small">Jede Person sieht eine neue Mitteilung einmal, wenn sie sich das nächste Mal anmeldet oder die App öffnet. Danach steht sie unter Optionen, Mitteilungen. Der Text ist nicht verschlüsselt.' +
+    (NEWS_DOC.endsWith("/beta") ? " In der Beta gehen Mitteilungen nur an die Beta." : "") + "</span></div></div>";
+  if (!fb) h += '<p class="small" style="margin:0 0 10px;color:var(--warn)">Zum Senden melde dich oben mit deinem Admin-Konto an.</p>';
+  h += '<label class="field"><span>Titel</span><input type="text" id="news-title-in" data-action="news-field" maxlength="80" value="' + esc(d.title) + '" placeholder="z. B. Neu: Noten bearbeiten"' + dis + "></label>" +
+    '<label class="field" style="margin-top:10px"><span>Text</span><textarea id="news-text-in" data-action="news-field" maxlength="2000" style="font-family:inherit;font-size:inherit;min-height:110px" placeholder="Was gibt es Neues? Links (https://…) werden anklickbar."' + dis + ">" + esc(d.text) + "</textarea></label>" +
+    (ed ? '<label class="check" style="margin-top:10px"><input type="checkbox" id="news-renew" data-action="news-field"' + (d.renew ? " checked" : "") + dis + "> Allen noch einmal als neu anzeigen (sonst ändert sich nur der Text im Verlauf)</label>" : "") +
+    '<div class="actions" style="margin-top:12px"><button class="btn primary" data-action="news-send"' + dis + ">" + (busy ? "Speichere …" : ed ? ICON_SAVE + " Änderung speichern" : "An alle senden") + "</button>" +
+    (ed || d.title || d.text ? '<button class="btn" data-action="news-cancel"' + (busy ? " disabled" : "") + ">" + (ed ? "Abbrechen" : "Leeren") + "</button>" : "") + "</div></section>";
+  h += '<section class="card"><div class="card-head"><div><h2>Bisherige Mitteilungen</h2><span class="muted small">' + (news ? news.items.length + (news.items.length === 1 ? " Mitteilung" : " Mitteilungen") : "") + "</span></div>" +
+    '<button class="btn sm" data-action="news-refresh"' + (ui.newsLoading ? " disabled" : "") + ">" + (ui.newsLoading ? "Lädt …" : "Aktualisieren") + "</button></div>";
+  if (!news) h += '<p class="muted small" style="margin:0">' + (ui.newsErr ? "Konnte nicht geladen werden. Sind die Firestore-Regeln für Mitteilungen veröffentlicht?" : "Wird geladen …") + "</p>";
+  else if (!news.items.length) h += '<p class="muted small" style="margin:0">Noch keine Mitteilungen gesendet.</p>';
+  else {
+    h += '<div class="grid" style="gap:12px">';
+    for (const i of news.items) {
+      h += '<div class="news-adm">' + newsItemHtml(i) + '<div class="actions">' +
+        (ui.newsConfirmDel === i.id
+          ? '<span class="small">Endgültig löschen?</span><button class="btn danger solid sm" data-action="news-del" data-id="' + esc(i.id) + '"' + dis + '>Ja, löschen</button><button class="btn sm" data-action="news-del-cancel">Abbrechen</button>'
+          : '<button class="btn sm" data-action="news-edit" data-id="' + esc(i.id) + '"' + dis + '>Bearbeiten</button><button class="btn danger sm" data-action="news-del-ask" data-id="' + esc(i.id) + '"' + dis + ">" + ICON_TRASH + " Löschen</button>") +
+        "</div></div>";
+    }
+    h += "</div>";
+  }
+  return h + "</section>";
+}
+document.addEventListener("input", e => { if (e.target.dataset && e.target.dataset.action === "news-field") newsKeepDraft(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") dismissNews(); });
+
 /* ================= Sicherheit: Anmeldeprotokoll und Code ändern ================= */
 // Protokoll: eigenes Dokument nm/{Prüfsumme}, mit dem Code verschlüsselt. Gespeichert werden Zeitpunkt,
 // eine zufällige Geräte-Kennung dieses Browsers und der Gerätetyp. Keine IP-Adressen.
@@ -3078,6 +3256,7 @@ function viewAdmin() {
     '<label class="field"><span>Notiz (nur für dich)</span><input type="text" id="admin-new-note" placeholder="z. B. Bruder, Q12" maxlength="80"></label>' +
     '<button class="btn primary" data-action="admin-create"' + (ed || ui.adminBusy ? " disabled" : "") + ">" + (ui.adminBusy ? "Erstelle …" : "+ Code erstellen") + "</button></div></section>";
   h += viewAccounts(seen);
+  h += viewNewsAdmin();
   return h + viewBackups();
 }
 
@@ -3089,6 +3268,7 @@ function logout() {
   removeLS(LS_SESSION);
   if (fbUser) adminSignOut();
   forecast = null; state = defaultState(); ui.edit = null; ui.confirm = null; ui.selected = null; ui.loginError = "";
+  hideNewsPopup(); news = null; ui.newsErr = false; ui.newsLoading = false; ui.newsDraft = null; ui.newsConfirmDel = null; ui.newsBusy = false;
   ui.adminVault = null; ui.adminLoading = false; ui.adminError = ""; ui.adminSeen = null; ui.bkData = null; ui.bkCodes = null; ui.bkBusy = null; adminKeys = null;
   ui.secLog = null; ui.secLogAt = 0; ui.secNotice = null; ui.secChange = false; ui.secErr = ""; ui.newCode = null; ui.secBusy = false;
   ui.loginPw = false; ui.pwForm = null; ui.pwErr = ""; ui.pwBusy = false; ui.accPw = null; ui.accPwConfirm = null;
@@ -3273,6 +3453,7 @@ async function connectSync(my) {
     if (!snap.metadata.fromCache) {
       clearTimeout(snapTimer);
       const first = !serverSeen; serverSeen = true;
+      if (first) checkNews(my);
       if (mig || (first && (realState().updatedAt || 0) > remoteAt)) flush(); else if (!writing && !noWrite) setSync("synced");
     }
   }, err => { clearTimeout(snapTimer); if (session === my) setSync("error"); });
