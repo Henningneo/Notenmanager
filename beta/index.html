@@ -2528,7 +2528,8 @@ function secBar() {
 function viewSecurity() {
   if (!ui.secLogBusy && (!ui.secLog || Date.now() - (ui.secLogAt || 0) > 60000)) setTimeout(refreshLog, 0);
   const me = deviceId();
-  let h = '<section class="card" id="sicherheit"><div class="card-head"><div><h2>Dein Code</h2><span class="muted small">Wer hat sich mit deinem Code angemeldet?</span></div></div>';
+  let h = '<section class="card" id="sicherheit"><div class="card-head"><div><h2>Dein Konto</h2><span class="muted small">Passwort, Anmeldungen und Code</span></div></div>';
+  h += viewPassword();
   if (ui.newCode) h += '<div class="need" style="margin-bottom:16px;border:1px solid var(--accent)"><div class="small">Dein neuer Code</div><div class="actions" style="margin:6px 0"><span class="code-box">' + fmtCode(ui.newCode) + '</span><button class="btn sm" data-action="copy-code" data-code="' + fmtCode(ui.newCode) + '">Kopieren</button></div>' +
     '<p class="small" style="margin:0 0 8px">Schreib ihn dir jetzt auf. Ohne ihn kommst du nicht mehr an deine Noten. Der alte Code gilt nicht mehr, auf deinen anderen Geräten meldest du dich mit dem neuen Code neu an.</p><button class="btn primary sm" data-action="cc-done">Ich habe den Code notiert</button></div>';
   h += '<h3 style="margin:0 0 8px;font-size:1rem">Letzte Anmeldungen</h3>';
@@ -2541,7 +2542,6 @@ function viewSecurity() {
     h += "</tbody></table></div>";
   }
   h += '<p class="muted small" style="margin:10px 0 18px">Kennst du eine Anmeldung nicht, ändere deinen Code. Gespeichert werden nur Zeitpunkt und Gerätetyp, verschlüsselt mit deinem Code, keine IP-Adressen. „Geöffnet“ heißt: Das Gerät war schon angemeldet und hat die App wieder geöffnet. Ein Gerät gilt als dasselbe, solange du im selben Browser bleibst.</p>';
-  h += viewPassword();
   h += '<h3 style="margin:0 0 8px;font-size:1rem">Code ändern</h3>';
   if (true) h += '<p class="small" style="margin:0">In der Beta nicht möglich. Ändere deinen Code in der <a href="../#optionen" style="color:var(--accent)">normalen Version</a>.</p>';
   else if (ui.secChange) {
