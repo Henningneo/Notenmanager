@@ -202,7 +202,7 @@ body.forecast #app { outline: 2px dashed var(--warn); outline-offset: 6px; borde
 .kv dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
 .field { display: grid; gap: 4px; min-width: 0; }
 .field > span { font-size: .78rem; font-weight: 600; color: var(--muted); }
-input[type="text"], input[type="number"], input[type="date"], select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-width: 0; }
+input[type="text"], input[type="password"], input[type="email"], input[type="number"], input[type="date"], select, textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-width: 0; }
 textarea { min-height: 120px; font-family: ui-monospace, Consolas, monospace; font-size: .8rem; }
 .check { display: inline-flex; align-items: center; gap: 8px; font-size: .9rem; cursor: pointer; }
 .check input { width: 17px; height: 17px; accent-color: var(--accent); }
@@ -814,7 +814,7 @@ function render() {
   if (focusId) { const el = document.getElementById(focusId); if (el && el.tagName !== "BUTTON") el.focus(); }
 }
 
-const BETA_ADMIN_NOTE = '<section class="card"><p class="small" style="margin:0"><b>Hinweis zur Beta:</b> Die Codeliste ist dieselbe wie in der normalen Version. Neue, gesperrte oder gelöschte Codes gelten also auch dort. Löschen entfernt den Code also auch dort. Neu in der Beta: Jedes Konto lässt sich einzeln öffnen und bearbeiten.</p></section>';
+const BETA_ADMIN_NOTE = '<section class="card"><p class="small" style="margin:0"><b>Hinweis zur Beta:</b> Die Codeliste ist dieselbe wie in der normalen Version. Neue, gesperrte oder gelöschte Codes gelten also auch dort. Löschen entfernt den Code also auch dort. Neu in der Beta: Jedes Konto lässt sich einzeln öffnen und bearbeiten, Passwörter lassen sich zurücksetzen (gilt für die Beta-Daten).</p></section>';
 function updateModeUi() {
   const u = isUms();
   document.getElementById("app-title").textContent = u ? "Notenmanager" : "Notenmanager Oberstufe";
@@ -1302,7 +1302,7 @@ function optGroups() {
     { k: "allgemein", t: "Allgemein", d: u ? "Jahrgangsstufe, Richtung, Rundung" : "Jahrgangsstufen, Halbjahr", i: OI('<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>') },
     { k: "daten", t: "Daten und Backup", d: "Sichern und einspielen", i: OI('<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>') },
     { k: "modus", t: "Modus", d: u ? "Unter- und Mittelstufe" : "Oberstufe", i: OI('<path d="M17 1l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>') },
-    { k: "sicherheit", t: "Sicherheit", d: "Anmeldungen, Code", i: OI('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>') }
+    { k: "sicherheit", t: "Sicherheit", d: "Anmeldungen, Passwort, Code", i: OI('<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>') }
   ];
 }
 function viewOptions() {
@@ -1923,6 +1923,18 @@ document.addEventListener("click", e => {
     case "cc-open": ui.secChange = true; ui.secErr = ""; render(); setTimeout(() => { const i = document.getElementById("cc-old"); if (i) i.focus(); }, 0); return;
     case "cc-cancel": ui.secChange = false; ui.secErr = ""; render(); return;
     case "cc-done": ui.newCode = null; render(); return;
+    case "pw-open": ui.pwForm = el.dataset.k; ui.pwErr = ""; render(); setTimeout(() => { const i = document.getElementById(ui.pwForm === "set" ? "pw-new" : "pw-cur"); if (i) i.focus(); }, 0); return;
+    case "pw-cancel": ui.pwForm = null; ui.pwErr = ""; render(); return;
+    case "acc-pw-ask": ui.accPwConfirm = +el.dataset.nr; render(); return;
+    case "acc-pw-cancel": ui.accPwConfirm = null; render(); return;
+    case "acc-pw-reset": {
+      const e = ui.adminVault && ui.adminVault.find(x => x.nr === +el.dataset.nr);
+      if (!e || ui.accPw && ui.accPw.busy) return;
+      ui.accPw = { nr: e.nr, code: e.code, busy: true, has: true }; render();
+      adminResetPw(e).then(() => { ui.accPwConfirm = null; ui.accPw = { nr: e.nr, code: e.code, has: false, at: Date.now() }; render(); toast("Passwort zurückgesetzt. Die Person meldet sich jetzt nur mit ihrem Code an."); },
+        err => { ui.accPw = { nr: e.nr, code: e.code, has: true, at: Date.now(), err: err && err.message ? err.message : "Zurücksetzen fehlgeschlagen." }; render(); });
+      return;
+    }
     case "admin-auth-logout": adminSignOut().then(() => { render(); toast("Admin abgemeldet"); }); return;
     case "import-legacy": {
       if (!legacy) return;
@@ -1997,6 +2009,21 @@ document.addEventListener("submit", async e => {
   catch (err) { ui.secErr = err && err.message ? err.message : "Ändern fehlgeschlagen."; }
   ui.secBusy = false; render();
   const x = document.getElementById("sicherheit"); if (x) x.scrollIntoView({ block: "start" });
+});
+document.addEventListener("submit", async e => {
+  if (e.target.id !== "pw-form") return;
+  e.preventDefault();
+  if (ui.pwBusy) return;
+  const k = e.target.dataset.k, val = id => { const i = document.getElementById(id); return i ? i.value : ""; };
+  const cur = val("pw-cur"), p1 = val("pw-new"), p2 = val("pw-new2");
+  ui.pwBusy = true; ui.pwErr = ""; render();
+  try {
+    if (k === "remove") { await removePassword(cur); toast("Passwort entfernt. Du meldest dich wieder nur mit deinem Code an."); }
+    else { const sealed = await setPassword(p1, p2, cur); toast(k === "set" ? "Passwort eingerichtet" : "Passwort geändert"); if (!sealed) toast("Hinweis: Der Admin kann dieses Passwort nicht zurücksetzen. Merk es dir gut."); }
+    ui.pwForm = null;
+  } catch (err) { ui.pwErr = err && err.message ? err.message : "Das hat nicht geklappt."; }
+  ui.pwBusy = false; render();
+  const x = document.getElementById("sicherheit"); if (x && ui.pwErr) { const f = document.getElementById(k === "set" ? "pw-new" : "pw-cur"); if (f) f.focus(); }
 });
 document.addEventListener("submit", e => {
   if (e.target.id !== "grade-form") return;
@@ -2128,8 +2155,50 @@ async function encryptObj(key, obj) {
 }
 async function decryptObj(key, p) { const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromB64(p.iv) }, key, fromB64(p.ct)); return JSON.parse(TD.decode(pt)); }
 function normCode(c) { return String(c || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+/* ================= Optionales Passwort ================= */
+// Mit Passwort sind die Noten nicht mehr mit dem Code, sondern mit einem Schlüssel aus dem Passwort verschlüsselt.
+// Profil-Dokument v: 2 heißt „Passwort eingerichtet“. Daneben liegt nm/{pwDocId} (mit dem Code verschlüsselt):
+// das Salz des Passworts und der Schlüssel, versiegelt nur für den Admin (zum Zurücksetzen). Das Passwort selbst wird nie gespeichert.
+const PW_ITER = 600000, PW_MIN = 8;
+async function dataDocId(code) { return (await sha256hex("nm-doc-beta:" + code)).slice(0, 40); }
+async function pwDocId(docId) { return (await sha256hex("nm-pw:" + docId)).slice(0, 40); }
+async function pwKey(pw, salt) {
+  const base = await crypto.subtle.importKey("raw", TE.encode(String(pw).normalize("NFC")), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", salt: fromB64(salt), iterations: PW_ITER, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+}
+async function rawKeyB64(k) { return toB64(new Uint8Array(await crypto.subtle.exportKey("raw", k))); }
+function importRawKey(b64) { return crypto.subtle.importKey("raw", fromB64(b64), { name: "AES-GCM" }, true, ["encrypt", "decrypt"]); }
+// Gemerkte Anmeldung: nur der Code, mit Passwort zusätzlich der daraus berechnete Schlüssel (nie das Passwort)
+function readSaved() {
+  const s = readLS(LS_SESSION);
+  if (!s) return null;
+  if (s[0] !== "{") return { c: s };
+  try { const o = JSON.parse(s); return o && o.c ? o : null; } catch (e) { return null; }
+}
+function writeSaved(my) { writeLS(LS_SESSION, my.pw && my.pwRaw ? JSON.stringify({ c: my.code, k: my.pwRaw }) : my.code); }
+function readLocalJson(id) { try { return JSON.parse(readLS(LS_PREFIX + id) || "null"); } catch (e) { return null; } }
+// Beim Anmelden: Hat das Profil ein Passwort? Dann Schlüssel aus Passwort (oder gemerktem Schlüssel) holen und prüfen.
+async function loginPw(n, docId, logId, codeKey, pw, savedKey, resumed) {
+  const local = readLocalJson(docId);
+  let ref;
+  if (resumed && local && local.ct && (local.v !== 2 || savedKey)) ref = local;
+  else { const remote = await lookupDoc("nm/" + docId); ref = remote !== undefined ? remote : local; ref && remote === undefined && (ref.offline = true); }
+  if (!ref || ref.v !== 2) return null;
+  if (savedKey) { try { const k = await importRawKey(savedKey); await decryptObj(k, ref); return { key: k, raw: savedKey }; } catch (e) {} }
+  if (!pw) { const e = new Error(resumed ? "Für dein Konto gilt ein neues Passwort. Melde dich neu an." : ""); e.needPw = true; throw e; }
+  const pid = await pwDocId(docId);
+  let meta = await lookupDoc("nm/" + pid);
+  if (meta) writeLS(LS_PREFIX + pid, JSON.stringify(meta)); else if (meta === undefined) meta = readLocalJson(pid);
+  let info = null;
+  if (meta && meta.ct) { try { info = await decryptObj(codeKey, meta); } catch (e) {} }
+  if (!info || !info.salt) { const e = new Error(meta === undefined ? "Ohne Verbindung kann das Passwort nicht geprüft werden. Versuch es mit Internet nochmal." : "Die Passwort-Daten fehlen. Bitte den Admin, dein Passwort zurückzusetzen."); e.needPw = true; e.offline = meta === undefined; throw e; }
+  const k = await pwKey(pw, info.salt);
+  try { await decryptObj(k, ref); }
+  catch (x) { appendLog({ logId, key: codeKey }, "pwfail"); const e = new Error("Das Passwort stimmt nicht."); e.needPw = true; e.wrongPw = true; throw e; }
+  return { key: k, raw: await rawKeyB64(k) };
+}
 
-async function login(code, remember, resumed) {
+async function login(code, remember, resumed, pw, savedKey) {
   const n = normCode(code);
   if (!window.crypto || !crypto.subtle) throw new Error("Die verschlüsselte Anmeldung braucht eine sichere Verbindung (https). Öffne den Notenmanager über seinen Link.");
   if (n.length !== 12) throw new Error("Ein Code hat 12 Zeichen, zum Beispiel ABCD-EFGH-JKMN.");
@@ -2147,10 +2216,12 @@ async function login(code, remember, resumed) {
   const encName = codeList.names[h] || r.name;
   if (encName) { try { name = String(await decryptObj(key, encName) || ""); } catch (e) {} }
   const logId = (await sha256hex("nm-log:" + n)).slice(0, 40);
-  session = { nr, docId, liveDocId, key, name, admin: nr === ADMIN_NR, code: n, h, logId };
+  const lp = await loginPw(n, docId, logId, key, pw, savedKey, resumed);
+  session = { nr, docId, liveDocId, key, name, admin: nr === ADMIN_NR, code: n, h, logId, dataKey: lp ? lp.key : key, pw: !!lp, pwRaw: lp ? lp.raw : null };
+  ui.loginPw = false; ui.pwForm = null; ui.pwErr = ""; ui.pwBusy = false;
   ui.adminVault = null; ui.adminLoading = false; ui.adminError = "";
   ui.secLog = null; ui.secLogAt = 0; ui.secNotice = null; ui.secChange = false; ui.secErr = ""; ui.newCode = null;
-  if (remember) writeLS(LS_SESSION, n); else removeLS(LS_SESSION);
+  if (remember) writeSaved(session); else removeLS(LS_SESSION);
   await openProfile();
   recordLogin(session, resumed ? "open" : "login");
 }
@@ -2159,7 +2230,16 @@ async function login(code, remember, resumed) {
 // eine zufällige Geräte-Kennung dieses Browsers und der Gerätetyp. Keine IP-Adressen.
 const LS_DEVICE = "notenmanager-device-v1", LS_SEEN = "notenmanager-seen-v1:", LS_ALIAS = "notenmanager-alias-v1";
 const LOG_MAX = 50, LOG_OPEN_GAP = 6 * 3600 * 1000;
-const LOG_KIND = { login: "Anmeldung", open: "geöffnet", change: "Code geändert" };
+const LOG_KIND = { login: "Anmeldung", open: "geöffnet", change: "Code geändert", pwfail: "falsches Passwort", pwset: "Passwort eingerichtet", pwchange: "Passwort geändert", pwremove: "Passwort entfernt", pwreset: "Passwort vom Admin zurückgesetzt" };
+const LOG_QUIET = ["open", "pwset", "pwchange", "pwremove", "pwreset"];
+// Einzelnen Eintrag ins Protokoll schreiben (my braucht nur logId und key)
+async function appendLog(my, kind) {
+  const old = await readLog(my);
+  if (old === undefined) return;
+  const entries = old.concat({ t: Date.now(), d: deviceId(), l: deviceLabel(), k: kind }).slice(-LOG_MAX);
+  try { await writeLog(my, my.logId, my.key, entries); } catch (e) { return; }
+  if (session === my) { ui.secLog = entries; ui.secLogAt = Date.now(); }
+}
 function deviceId() {
   let d = readLS(LS_DEVICE);
   if (!d) { d = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, "0")).join(""); writeLS(LS_DEVICE, d); }
@@ -2221,7 +2301,7 @@ async function recordLogin(my, kind) {
   if (entries === undefined || session !== my) return;
   const me = deviceId(), now = Date.now(), seenKey = LS_SEEN + my.logId;
   const seen = +readLS(seenKey) || 0;
-  const others = seen ? entries.filter(x => x.d !== me && x.t > seen && x.k !== "open") : [];
+  const others = seen ? entries.filter(x => x.d !== me && x.t > seen && !LOG_QUIET.includes(x.k)) : [];
   const lastMine = entries.filter(x => x.d === me).reduce((m, x) => Math.max(m, x.t || 0), 0);
   if (kind === "login" || now - lastMine > LOG_OPEN_GAP) {
     entries = entries.concat({ t: now, d: me, l: deviceLabel(), k: kind }).slice(-LOG_MAX);
@@ -2263,8 +2343,8 @@ async function checkStillValid(my) {
 function secBar() {
   const n = ui.secNotice;
   if (!n || !n.length) return "";
-  const last = n[n.length - 1];
-  return '<div class="sec-bar" role="alert"><div><b>Anmeldung auf einem anderen Gerät</b><span class="small">Seit deinem letzten Besuch ' + (n.length > 1 ? "gab es " + n.length + " Anmeldungen von anderen Geräten, zuletzt " : "hat sich ein anderes Gerät angemeldet: ") + esc(last.l || "unbekanntes Gerät") + ", " + fmtDT(last.t) + '. Warst du das nicht? Dann ändere deinen Code.</span></div>' +
+  const last = n[n.length - 1], fails = n.filter(x => x.k === "pwfail").length;
+  return '<div class="sec-bar" role="alert"><div><b>' + (fails === n.length ? "Falsches Passwort auf einem anderen Gerät" : "Anmeldung auf einem anderen Gerät") + '</b><span class="small">Seit deinem letzten Besuch ' + (fails === n.length ? (fails > 1 ? "gab es " + fails + " Anmeldeversuche mit falschem Passwort, zuletzt " : "hat jemand auf einem anderen Gerät ein falsches Passwort eingegeben: ") : (n.length > 1 ? "gab es " + n.length + " Anmeldungen von anderen Geräten" + (fails ? " (davon " + fails + " mit falschem Passwort)" : "") + ", zuletzt " : "hat sich ein anderes Gerät angemeldet: ")) + esc(last.l || "unbekanntes Gerät") + ", " + fmtDT(last.t) + '. Warst du das nicht? Dann ändere deinen Code.</span></div>' +
     '<div class="actions"><button class="btn sm" data-action="sec-open">Ansehen</button><button class="btn sm" data-action="sec-dismiss">Das war ich</button></div></div>';
 }
 function viewSecurity() {
@@ -2283,6 +2363,7 @@ function viewSecurity() {
     h += "</tbody></table></div>";
   }
   h += '<p class="muted small" style="margin:10px 0 18px">Kennst du eine Anmeldung nicht, ändere deinen Code. Gespeichert werden nur Zeitpunkt und Gerätetyp, verschlüsselt mit deinem Code, keine IP-Adressen. „Geöffnet“ heißt: Das Gerät war schon angemeldet und hat die App wieder geöffnet. Ein Gerät gilt als dasselbe, solange du im selben Browser bleibst.</p>';
+  h += viewPassword();
   h += '<h3 style="margin:0 0 8px;font-size:1rem">Code ändern</h3>';
   if (true) h += '<p class="small" style="margin:0">In der Beta nicht möglich. Ändere deinen Code in der <a href="../#optionen" style="color:var(--accent)">normalen Version</a>.</p>';
   else if (ui.secChange) {
@@ -2347,6 +2428,98 @@ async function foldMoves(entries) {
   }));
   return changed;
 }
+function pwChangedElsewhere(my) {
+  noWrite = true;
+  removeLS(LS_PREFIX + my.docId);
+  logout();
+  ui.loginError = "Das Passwort deines Kontos wurde geändert (auf einem anderen Gerät oder vom Admin). Melde dich neu an.";
+  render();
+}
+// Wie beim Code ändern: online sein, laufende Änderungen zuerst speichern
+async function pwPrepare(my) {
+  if (forecast) throw new Error("Verlasse zuerst den Prognosemodus.");
+  if (ui.edit) throw new Error("Speichere oder verwirf zuerst die laufende Bearbeitung.");
+  const d = await withTimeout(getDb(), 10000);
+  if (!d || navigator.onLine === false || !docRef || !serverSeen || noWrite) throw new Error("Dafür brauchst du eine Internetverbindung. Warte, bis oben „Auf allen Geräten gespeichert“ steht, und versuch es nochmal.");
+  if (remoteTimer) { clearTimeout(remoteTimer); remoteTimer = null; }
+  await waitIdle(10000); await flush(); await waitIdle(10000);
+  if (session !== my) throw new Error("Abgebrochen.");
+  return d;
+}
+async function checkCurrentPw(my, pw) {
+  if (!pw) throw new Error("Gib dein aktuelles Passwort ein.");
+  const m = await lookupDoc("nm/" + await pwDocId(my.docId));
+  if (m === undefined) throw new Error("Dafür brauchst du eine Internetverbindung.");
+  let info = null; try { info = m && m.ct ? await decryptObj(my.key, m) : null; } catch (e) {}
+  if (!info || !info.salt) throw new Error("Die Passwort-Daten fehlen. Bitte den Admin, dein Passwort zurückzusetzen.");
+  if (await rawKeyB64(await pwKey(pw, info.salt)) !== my.pwRaw) throw new Error("Das aktuelle Passwort stimmt nicht.");
+}
+async function setPassword(pw, pw2, current) {
+  const my = session;
+  if (!my) throw new Error("Nicht angemeldet.");
+  pw = String(pw || "").normalize("NFC");
+  if (pw.length < PW_MIN) throw new Error("Das Passwort braucht mindestens " + PW_MIN + " Zeichen.");
+  if (pw !== String(pw2 || "").normalize("NFC")) throw new Error("Die beiden neuen Passwörter stimmen nicht überein.");
+  if (normCode(pw) === my.code) throw new Error("Nimm ein Passwort, das nicht dein Code ist.");
+  if (my.pw) await checkCurrentPw(my, current);
+  const d = await pwPrepare(my);
+  await fetchCodeList();
+  const salt = toB64(crypto.getRandomValues(new Uint8Array(16)));
+  const k = await pwKey(pw, salt), raw = await rawKeyB64(k), now = Date.now();
+  const sealed = codeList.pub ? await sealForAdmin(raw, codeList.pub) : null;
+  const st = JSON.parse(JSON.stringify(realState()));
+  const p = await encryptObj(k, st), m = await encryptObj(my.key, { salt, sealed, at: now });
+  const pid = await pwDocId(my.docId), meta = { v: 1, updatedAt: now, iv: m.iv, ct: m.ct };
+  if (session !== my) throw new Error("Abgebrochen.");
+  const back = { pw: my.pw, dataKey: my.dataKey, pwRaw: my.pwRaw };
+  my.pwBusy = true; my.pw = true; my.dataKey = k; my.pwRaw = raw;
+  try { await d.batchSet([{ path: "nm/" + pid, data: meta }, { path: "nm/" + my.docId, data: { v: 2, updatedAt: st.updatedAt || 0, iv: p.iv, ct: p.ct } }]); }
+  catch (err) { Object.assign(my, back); setTimeout(() => { my.pwBusy = false; }, 3000); throw new Error("Speichern fehlgeschlagen. " + (back.pw ? "Es gilt weiter dein bisheriges Passwort." : "Du meldest dich weiter nur mit deinem Code an.")); }
+  setTimeout(() => { my.pwBusy = false; }, 3000);
+  writeLS(LS_PREFIX + pid, JSON.stringify(meta));
+  if (readLS(LS_SESSION)) writeSaved(my);
+  saveLocal();
+  appendLog(my, back.pw ? "pwchange" : "pwset");
+  return !!sealed;
+}
+async function removePassword(current) {
+  const my = session;
+  if (!my || !my.pw) throw new Error("Es ist kein Passwort eingerichtet.");
+  await checkCurrentPw(my, current);
+  const d = await pwPrepare(my);
+  const st = JSON.parse(JSON.stringify(realState()));
+  const p = await encryptObj(my.key, st), pid = await pwDocId(my.docId);
+  if (session !== my) throw new Error("Abgebrochen.");
+  const back = { pw: my.pw, dataKey: my.dataKey, pwRaw: my.pwRaw };
+  my.pwBusy = true; my.pw = false; my.dataKey = my.key; my.pwRaw = null;
+  try { await d.doc("nm/" + my.docId).set({ v: 1, updatedAt: st.updatedAt || 0, iv: p.iv, ct: p.ct }); }
+  catch (err) { Object.assign(my, back); setTimeout(() => { my.pwBusy = false; }, 3000); throw new Error("Entfernen fehlgeschlagen. Dein Passwort gilt weiter."); }
+  setTimeout(() => { my.pwBusy = false; }, 3000);
+  try { await d.doc("nm/" + pid).delete(); } catch (e) {}
+  removeLS(LS_PREFIX + pid);
+  if (readLS(LS_SESSION)) writeSaved(my);
+  saveLocal();
+  appendLog(my, "pwremove");
+}
+function viewPassword() {
+  const my = session, f = ui.pwForm, busy = !!ui.pwBusy;
+  let h = '<h3 style="margin:0 0 8px;font-size:1rem">Passwort ' + (my && my.pw ? '<span class="badge abi">eingerichtet</span>' : '<span class="badge">freiwillig</span>') + "</h3>";
+  if (!f) {
+    h += my && my.pw
+      ? '<p class="small" style="margin:0 0 10px">Zum Anmelden brauchst du deinen Code und dein Passwort. Deine Noten sind mit dem Passwort verschlüsselt.</p><div class="actions"><button class="btn" data-action="pw-open" data-k="change">Passwort ändern</button><button class="btn danger" data-action="pw-open" data-k="remove">Passwort entfernen</button></div>'
+      : '<p class="small" style="margin:0 0 10px">Wenn du willst, sicherst du dein Konto zusätzlich mit einem Passwort. Dann reicht der Code allein nicht mehr: Wer ihn kennt, braucht auch dein Passwort, um deine Noten zu sehen.</p><button class="btn" data-action="pw-open" data-k="set">Passwort einrichten</button>';
+  } else {
+    const inp = (id, label, ac) => '<label class="field"><span>' + label + '</span><input type="password" id="' + id + '" autocomplete="' + ac + '"' + (busy ? " disabled" : "") + "></label>";
+    h += '<form id="pw-form" data-k="' + f + '" class="grid" style="gap:12px;max-width:420px">' +
+      '<input type="text" autocomplete="username" value="' + (my ? fmtCode(my.code) : "") + '" hidden>' +
+      (f !== "set" ? inp("pw-cur", "Aktuelles Passwort", "current-password") : "") +
+      (f !== "remove" ? inp("pw-new", "Neues Passwort (mindestens " + PW_MIN + " Zeichen)", "new-password") + inp("pw-new2", "Neues Passwort wiederholen", "new-password") : '<p class="small" style="margin:0">Danach meldest du dich wieder nur mit deinem Code an.</p>') +
+      (ui.pwErr ? '<p class="small" style="color:var(--bad);margin:0">' + esc(ui.pwErr) + "</p>" : "") +
+      '<div class="actions"><button class="btn primary' + (f === "remove" ? " danger solid" : "") + '" type="submit"' + (busy ? " disabled" : "") + ">" + (busy ? "Einen Moment …" : f === "set" ? "Passwort einrichten" : f === "change" ? "Passwort ändern" : "Passwort entfernen") + '</button><button class="btn" type="button" data-action="pw-cancel"' + (busy ? " disabled" : "") + ">Abbrechen</button></div></form>";
+  }
+  h += '<p class="muted small" style="margin:10px 0 18px">Passwort vergessen? Der Admin kann es zurücksetzen, ohne es je zu sehen. Danach meldest du dich wieder nur mit deinem Code an. Auf Geräten, auf denen du angemeldet bleibst, fragt der Notenmanager das Passwort nicht jedes Mal ab. Wird es geändert, musst du dich dort neu anmelden.</p>' + '<p class="small" style="margin:-10px 0 18px;color:var(--warn)">Beta: Das Passwort schützt nur deine Beta-Testdaten. In der normalen Version meldest du dich weiter nur mit dem Code an.</p>';
+  return h;
+}
 function waitIdle(ms) { return new Promise(res => { const t0 = Date.now(); (function w() { if (!writing || Date.now() - t0 > ms) res(); else setTimeout(w, 100); })(); }); }
 async function changeCode(confirmCode) {
   const my = session;
@@ -2370,9 +2543,17 @@ async function changeCode(confirmCode) {
   const oldLog = await readLog(my);
   const entries = (oldLog || ui.secLog || []).concat({ t: now, d: deviceId(), l: deviceLabel(), k: "change" }).slice(-LOG_MAX);
   // 1. Noten und Protokoll mit dem neuen Code verschlüsselt ablegen
-  const p = await encryptObj(key2, st);
+  const p = await encryptObj(my.pw ? my.dataKey : key2, st);
+  const pid = my.pw ? await pwDocId(my.docId) : null, pid2 = my.pw ? await pwDocId(docId2) : null;
+  let pwMeta = null;
+  if (my.pw) {
+    const m = await lookupDoc("nm/" + pid);
+    try { pwMeta = m && m.ct ? await encryptObj(key2, await decryptObj(my.key, m)) : null; } catch (e) {}
+    if (!pwMeta) throw new Error("Die Passwort-Daten konnten nicht geladen werden. Versuch es nochmal.");
+  }
   try {
-    await d.doc("nm/" + docId2).set({ v: 1, updatedAt: st.updatedAt || 0, iv: p.iv, ct: p.ct });
+    if (pwMeta) await d.doc("nm/" + pid2).set({ v: 1, updatedAt: now, iv: pwMeta.iv, ct: pwMeta.ct });
+    await d.doc("nm/" + docId2).set({ v: my.pw ? 2 : 1, updatedAt: st.updatedAt || 0, iv: p.iv, ct: p.ct });
     await writeLog(my, logId2, key2, entries);
   } catch (err) { throw new Error("Speichern fehlgeschlagen. Dein bisheriger Code gilt weiter."); }
   // 2. Alten Code entwerten
@@ -2391,7 +2572,7 @@ async function changeCode(confirmCode) {
       ]);
     }
   } catch (err) {
-    try { await d.doc("nm/" + docId2).delete(); await d.doc("nm/" + logId2).delete(); } catch (x) {}
+    try { await d.doc("nm/" + docId2).delete(); await d.doc("nm/" + logId2).delete(); if (pid2) await d.doc("nm/" + pid2).delete(); } catch (x) {}
     if (err && err.code === "invalid_argument") throw new Error("Code ändern ist noch nicht freigeschaltet. Bitte den Admin, die neuen Firebase-Regeln einzuspielen. Dein bisheriger Code gilt weiter.");
     throw new Error((err && err.message && my.admin ? err.message + " " : "Ändern fehlgeschlagen. ") + "Dein bisheriger Code gilt weiter.");
   }
@@ -2400,10 +2581,12 @@ async function changeCode(confirmCode) {
   clearTimeout(snapTimer); docRef = null; serverSeen = false;
   try { await d.doc("nm/" + my.docId).delete(); } catch (x) {}
   try { await d.doc("nm/" + my.logId).delete(); } catch (x) {}
+  if (pid) { try { await d.doc("nm/" + pid).delete(); } catch (x) {} removeLS(LS_PREFIX + pid); }
+  if (pid2) writeLS(LS_PREFIX + pid2, JSON.stringify({ v: 1, updatedAt: now, iv: pwMeta.iv, ct: pwMeta.ct }));
   removeLS(LS_PREFIX + my.docId); removeLS(LS_SEEN + my.logId);
-  const next = Object.assign({}, my, { code: n2, h: h2, docId: docId2, logId: logId2, key: key2, docSeen: false, checking: false });
+  const next = Object.assign({}, my, { code: n2, h: h2, docId: docId2, logId: logId2, key: key2, dataKey: my.pw ? my.dataKey : key2, docSeen: false, checking: false });
   session = next;
-  if (readLS(LS_SESSION)) writeLS(LS_SESSION, n2);
+  if (readLS(LS_SESSION)) writeSaved(next);
   writeLS(LS_SEEN + logId2, String(now));
   await fetchCodeList();
   saveLocal();
@@ -2535,6 +2718,7 @@ async function deleteCode(nr) {
   const d = await getDb();
   if (d) {
     try { await d.doc("nm/" + (await sha256hex("nm-doc:" + entry.code)).slice(0, 40)).delete(); } catch (e) {}
+    try { await d.doc("nm/" + await pwDocId(await dataDocId(entry.code))).delete(); } catch (e) {}
     try { await d.doc("nm/" + (await sha256hex("nm-log:" + entry.code)).slice(0, 40)).delete(); } catch (e) {}
   }
   if (ui.adminSeen) delete ui.adminSeen[nr];
@@ -2631,7 +2815,11 @@ async function exportDataBackup() {
       const s = await withTimeout(d.doc("nm/" + id).get(), 10000);
       if (!s || (s.metadata && s.metadata.fromCache)) { failed.push(e.nr); return; }
       const x = s.exists ? s.data() : null;
-      if (x && typeof x.iv === "string" && typeof x.ct === "string") profiles.push({ nr: e.nr, docId: id, v: x.v || 1, updatedAt: x.updatedAt || 0, iv: x.iv, ct: x.ct });
+      if (x && typeof x.iv === "string" && typeof x.ct === "string") {
+        let pw = null;
+        if (x.v === 2) { const ps = await withTimeout(d.doc("nm/" + await pwDocId(id)).get(), 10000); if (!ps || (ps.metadata && ps.metadata.fromCache)) { failed.push(e.nr); return; } const y = ps.exists ? ps.data() : null; if (y && y.ct) pw = { iv: y.iv, ct: y.ct }; }
+        profiles.push(Object.assign({ nr: e.nr, docId: id, v: x.v || 1, updatedAt: x.updatedAt || 0, iv: x.iv, ct: x.ct }, pw ? { pw } : {}));
+      }
     } catch (err) { failed.push(e.nr); }
   }));
   if (failed.length) throw new Error("Profil " + failed.sort((a, b) => a - b).join(", ") + " konnte nicht geladen werden. Es wurde kein Backup erstellt, versuch es nochmal.");
@@ -2645,7 +2833,7 @@ function parseDataBackup(txt) {
   let x; try { x = JSON.parse(txt); } catch (e) { x = null; }
   if (!x || x.app !== "notenmanager" || x.kind !== "daten" || !Array.isArray(x.profiles)) throw new Error("Das ist kein Daten-Backup. Erwartet wird die Datei aus „Daten-Backup herunterladen“.");
   const profiles = x.profiles.filter(p => p && /^[0-9a-f]{40}$/.test(p.docId) && typeof p.iv === "string" && p.iv.length < 64 && typeof p.ct === "string" && p.ct.length < 900000)
-    .map(p => ({ nr: +p.nr || 0, docId: p.docId, v: +p.v || 1, updatedAt: +p.updatedAt || 0, iv: p.iv, ct: p.ct }));
+    .map(p => Object.assign({ nr: +p.nr || 0, docId: p.docId, v: +p.v || 1, updatedAt: +p.updatedAt || 0, iv: p.iv, ct: p.ct }, p.pw && typeof p.pw.iv === "string" && p.pw.iv.length < 64 && typeof p.pw.ct === "string" && p.pw.ct.length < 4000 ? { pw: { iv: p.pw.iv, ct: p.pw.ct } } : {}));
   if (!profiles.length) throw new Error("In dieser Datei ist kein Profil gespeichert.");
   return { createdAt: +x.createdAt || 0, profiles };
 }
@@ -2656,7 +2844,7 @@ async function restoreProfiles(list) {
   const now = Date.now();
   let ok = 0;
   for (const p of list) {
-    try { await d.doc("nm/" + p.docId).set({ v: p.v, updatedAt: now, iv: p.iv, ct: p.ct }); ok++; ui.adminSeen && (ui.adminSeen[(ui.adminVault.find(e => e.docId === p.docId) || {}).nr] = now); }
+    try { if (p.pw) await d.doc("nm/" + await pwDocId(p.docId)).set({ v: 1, updatedAt: now, iv: p.pw.iv, ct: p.pw.ct }); await d.doc("nm/" + p.docId).set({ v: p.v, updatedAt: now, iv: p.iv, ct: p.ct }); ok++; ui.adminSeen && (ui.adminSeen[(ui.adminVault.find(e => e.docId === p.docId) || {}).nr] = now); }
     catch (err) { throw new Error((ok ? ok + " Profil(e) wiederhergestellt, dann " : "") + "Fehler beim Schreiben von Profil " + p.nr + ". Versuch es nochmal."); }
   }
   return ok;
@@ -2784,6 +2972,36 @@ function viewAccounts(seen) {
     : '<section class="card"><h2 style="margin:0 0 6px">Konto auswählen</h2><p class="muted small" style="margin:0">Wähle links ein Konto aus. Dort änderst du Name und Notiz, sperrst oder löschst das Konto und siehst die letzten Anmeldungen. Die Noten anderer Profile kannst du als Admin nicht lesen.</p></section>') + "</div></section>";
   return h;
 }
+async function loadAccPw(e) {
+  const cur = ui.accPw;
+  if (cur && cur.nr === e.nr && cur.code === e.code && (cur.busy || Date.now() - (cur.at || 0) < 60000)) return;
+  const st = { nr: e.nr, code: e.code, busy: true, has: cur && cur.nr === e.nr ? cur.has : undefined };
+  ui.accPw = st;
+  const x = await lookupDoc("nm/" + await dataDocId(e.code));
+  if (ui.accPw !== st) return;
+  ui.accPw = { nr: e.nr, code: e.code, at: Date.now(), has: x === undefined ? st.has : !!(x && x.v === 2), err: x === undefined ? "Ohne Verbindung unbekannt." : "" };
+  if (currentTab() === "admin" && ui.accSel === e.nr) render();
+}
+// Admin setzt ein vergessenes Passwort zurück: Schlüssel mit dem Admin-Schlüssel entsiegeln,
+// Noten wieder mit dem Code verschlüsseln. Das Passwort selbst sieht der Admin nie.
+async function adminResetPw(e) {
+  if (!adminKeys) throw new Error("Der Admin-Schlüssel ist nicht geladen. Lade die Seite neu und versuch es nochmal.");
+  const d = await getDb();
+  if (!d) throw new Error("Keine Verbindung zur Datenbank. Versuch es später nochmal.");
+  const docId = await dataDocId(e.code), pid = await pwDocId(docId), ck = await deriveKey(e.code);
+  const main = await lookupDoc("nm/" + docId), meta = await lookupDoc("nm/" + pid);
+  if (main === undefined || meta === undefined) throw new Error("Keine Verbindung. Versuch es nochmal.");
+  if (!main || main.v !== 2) return;
+  let info = null; try { info = meta && meta.ct ? await decryptObj(ck, meta) : null; } catch (x) {}
+  if (!info || !info.sealed) throw new Error("Für dieses Passwort ist kein Admin-Schlüssel hinterlegt. Zurücksetzen ist leider nicht möglich.");
+  let st;
+  try { st = await decryptObj(await importRawKey(String(await unsealAdmin(info.sealed))), main); }
+  catch (x) { throw new Error("Die Noten konnten nicht entschlüsselt werden. Zurücksetzen ist leider nicht möglich."); }
+  const p = await encryptObj(ck, st);
+  await d.doc("nm/" + docId).set({ v: 1, updatedAt: Date.now(), iv: p.iv, ct: p.ct });
+  try { await d.doc("nm/" + pid).delete(); } catch (x) {}
+  appendLog({ logId: (await sha256hex("nm-log:" + e.code)).slice(0, 40), key: ck }, "pwreset");
+}
 function viewAccount(e, seen) {
   const isAdm = e.nr === ADMIN_NR, fb = isFbAdmin(), busy = !!ui.adminBusy, dis = !fb || busy ? " disabled" : "";
   const p = splitName(e), d = ui.accDraft && ui.accDraft.nr === e.nr ? ui.accDraft : { first: p.first, last: p.last, note: e.note || "" };
@@ -2807,6 +3025,17 @@ function viewAccount(e, seen) {
     (isAdm ? "" : '<button class="btn sm' + (e.blocked ? " primary" : " danger") + '" data-action="acc-block" data-nr="' + e.nr + '" data-on="' + (e.blocked ? "0" : "1") + '"' + dis + ">" + (e.blocked ? "Entsperren" : "Sperren") + "</button>") + "</div>" +
     (e.moved ? '<p class="small" style="margin:0 0 10px;color:var(--warn)">Die Person hat ihren Code geändert, bevor der Admin-Schlüssel eingerichtet war. Der hinterlegte Code gilt nicht mehr, der neue ist unbekannt.</p>' : "") +
     '<div class="actions"><span class="small muted">Anmeldecode</span><span class="acc-code">' + (ui.accShowCode ? fmtCode(e.code) : "••••-••••-••••") + '</span><button class="btn ghost sm" data-action="acc-code-toggle">' + (ui.accShowCode ? "Verbergen" : "Anzeigen") + '</button><button class="btn ghost sm" data-action="copy-code" data-code="' + fmtCode(e.code) + '">Kopieren</button></div></section>';
+  // Passwort
+  if (!e.moved) {
+    setTimeout(() => loadAccPw(e), 0);
+    const ap = ui.accPw && ui.accPw.nr === e.nr && ui.accPw.code === e.code ? ui.accPw : null, has = ap ? ap.has : undefined, pb = !!(ap && ap.busy && ui.accPwConfirm === e.nr);
+    h += '<section class="card"><div class="card-head"><div><h2>Passwort</h2><span class="muted small">' + (has === undefined ? (ap && ap.err ? esc(ap.err) : "Wird geprüft …") : has ? "Die Person hat ein Passwort eingerichtet und meldet sich mit Code und Passwort an." : "Kein Passwort eingerichtet. Anmeldung nur mit dem Code.") + "</span></div></div>";
+    if (has) h += ui.accPwConfirm === e.nr
+      ? '<div class="actions"><span class="small">Passwort von <b>' + accName(e) + '</b> zurücksetzen? Die Noten bleiben erhalten, die Person meldet sich danach nur mit ihrem Code an und kann ein neues Passwort einrichten.</span><button class="btn danger solid sm" data-action="acc-pw-reset" data-nr="' + e.nr + '"' + (pb ? " disabled" : "") + ">" + (pb ? "Setze zurück …" : "Ja, zurücksetzen") + '</button><button class="btn sm" data-action="acc-pw-cancel"' + (pb ? " disabled" : "") + ">Abbrechen</button></div>"
+      : '<button class="btn sm" data-action="acc-pw-ask" data-nr="' + e.nr + '">Passwort zurücksetzen</button>';
+    if (has && ap && ap.err && ap.at) h += '<p class="small" style="color:var(--bad);margin:8px 0 0">' + esc(ap.err) + "</p>";
+    h += "</section>";
+  }
   // Letzte Anmeldungen
   h += '<section class="card"><div class="card-head"><div><h2>Letzte Anmeldungen</h2><span class="muted small">Zeitpunkt und Gerätetyp, verschlüsselt mit dem Code der Person</span></div>' + (e.moved ? "" : '<button class="btn sm" data-action="acc-log-refresh"' + (lg && lg.busy ? " disabled" : "") + ">" + (lg && lg.busy ? "Lädt …" : "Aktualisieren") + "</button>") + "</div>";
   if (e.moved) h += '<p class="muted small" style="margin:0">Nicht verfügbar, weil der aktuelle Code unbekannt ist.</p>';
@@ -2862,6 +3091,7 @@ function logout() {
   forecast = null; state = defaultState(); ui.edit = null; ui.confirm = null; ui.selected = null; ui.loginError = "";
   ui.adminVault = null; ui.adminLoading = false; ui.adminError = ""; ui.adminSeen = null; ui.bkData = null; ui.bkCodes = null; ui.bkBusy = null; adminKeys = null;
   ui.secLog = null; ui.secLogAt = 0; ui.secNotice = null; ui.secChange = false; ui.secErr = ""; ui.newCode = null; ui.secBusy = false;
+  ui.loginPw = false; ui.pwForm = null; ui.pwErr = ""; ui.pwBusy = false; ui.accPw = null; ui.accPwConfirm = null;
   if (location.hash) location.hash = "";
   updateHeader(); render();
 }
@@ -2874,9 +3104,10 @@ function updateHeader() {
 }
 function viewLogin() {
   return '<section class="card empty"><div class="raute" style="width:44px;height:44px" aria-hidden="true"></div><h2>Anmelden</h2>' +
-    '<p class="muted">Gib deinen Anmeldecode ein. Jeder Code öffnet ein eigenes Profil mit eigenen Fächern und Noten. Deine Daten werden mit deinem Code verschlüsselt, niemand ohne den Code kann sie lesen.</p>' +
+    '<p class="muted">Gib deinen Anmeldecode ein. Jeder Code öffnet ein eigenes Profil mit eigenen Fächern und Noten. Deine Daten werden mit deinem Code verschlüsselt (oder mit deinem Passwort, falls du eins eingerichtet hast), niemand ohne sie kann sie lesen.</p>' +
     '<form id="login-form" class="grid" style="gap:12px;width:100%;max-width:340px;text-align:left">' +
     '<label class="field"><span>Anmeldecode</span><input type="text" id="login-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" style="font-size:1.05rem;letter-spacing:.06em"></label>' +
+    (ui.loginPw ? '<label class="field"><span>Passwort</span><input type="password" id="login-pw" autocomplete="current-password"></label><p class="muted small" style="margin:-4px 0 0">Für dieses Konto ist ein Passwort eingerichtet. Vergessen? Der Admin kann es zurücksetzen.</p>' : "") +
     '<label class="check"><input type="checkbox" id="login-remember" checked> Auf diesem Gerät angemeldet bleiben</label>' +
     (ui.loginError ? '<p class="small" style="color:var(--bad);margin:0">' + esc(ui.loginError) + "</p>" : "") +
     '<button class="btn primary" type="submit" id="login-btn"' + (ui.loginBusy ? " disabled" : "") + ">" + (ui.loginBusy ? "Prüfe Code …" : "Anmelden") + "</button></form>" +
@@ -2893,10 +3124,18 @@ document.addEventListener("submit", async e => {
 document.addEventListener("submit", async e => {
   if (e.target.id !== "login-form") return;
   e.preventDefault();
-  const code = document.getElementById("login-code").value, remember = document.getElementById("login-remember").checked;
+  const code = document.getElementById("login-code").value, remember = document.getElementById("login-remember").checked, pwEl = document.getElementById("login-pw"), pw = pwEl ? pwEl.value : "";
   ui.loginBusy = true; ui.loginError = ""; render();
-  try { await login(code, remember); ui.loginBusy = false; toast("Angemeldet als " + (session.name || "Profil " + session.nr)); }
-  catch (err) { ui.loginBusy = false; ui.loginError = err && err.message ? err.message : "Anmeldung fehlgeschlagen."; render(); const i = document.getElementById("login-code"); if (i) { i.value = code; i.focus(); } }
+  try { await login(code, remember, false, pw || null); ui.loginBusy = false; toast("Angemeldet als " + (session.name || "Profil " + session.nr)); }
+  catch (err) {
+    ui.loginBusy = false;
+    if (err && err.needPw) ui.loginPw = true;
+    ui.loginError = err && err.message ? err.message : err && err.needPw ? "" : "Anmeldung fehlgeschlagen.";
+    render();
+    const i = document.getElementById("login-code"); if (i) i.value = code;
+    const r = document.getElementById("login-remember"); if (r) r.checked = remember;
+    const f = document.getElementById(err && err.needPw ? "login-pw" : "login-code"); if (f) f.focus();
+  }
 });
 
 /* ================= Firebase ================= */
@@ -2987,12 +3226,12 @@ const SYNC_TEXT = { local: "Nur auf diesem Gerät", connecting: "Verbinde …", 
 function saveLocal() {
   const my = session; if (!my) return;
   const st = JSON.parse(JSON.stringify(realState()));
-  localChain = localChain.then(async () => { try { writeLS(LS_PREFIX + my.docId, JSON.stringify(await encryptObj(my.key, st))); } catch (e) {} });
+  localChain = localChain.then(async () => { try { writeLS(LS_PREFIX + my.docId, JSON.stringify(Object.assign({ v: my.pw ? 2 : 1 }, await encryptObj(my.dataKey, st)))); } catch (e) {} });
 }
 async function openProfile() {
   const my = session;
   forecast = null; state = defaultState(); ui.edit = null; ui.confirm = null; ui.selected = null;
-  try { const raw = readLS(LS_PREFIX + my.docId); if (raw) state = migrate(await decryptObj(my.key, JSON.parse(raw))); } catch (e) {}
+  try { const raw = readLS(LS_PREFIX + my.docId); if (raw) state = migrate(await decryptObj(my.dataKey, JSON.parse(raw))); } catch (e) {}
   if (session !== my) return;
   setSync("local"); updateHeader(); render();
   await connectSync(my);
@@ -3011,9 +3250,17 @@ async function connectSync(my) {
     const mig = !snap.exists && !snap.metadata.fromCache ? MIGRATION_DOCS[my.docId] || null : null;
     const data = snap.exists ? snap.data() : mig;
     const remoteAt = data && typeof data.updatedAt === "number" ? data.updatedAt : 0;
+    // Passwort anderswo eingerichtet, geändert, entfernt oder vom Admin zurückgesetzt: neu anmelden, nichts überschreiben
+    if (data && data.ct && !mig && !snap.metadata.fromCache && !my.pwBusy) {
+      const v2 = data.v === 2;
+      let bad = v2 !== !!my.pw;
+      if (!bad && v2) { try { await decryptObj(my.dataKey, data); } catch (e) { bad = true; } }
+      if (session !== my) return;
+      if (bad && !my.pwBusy) { pwChangedElsewhere(my); return; }
+    }
     if (data && data.ct && remoteAt > (realState().updatedAt || 0)) {
       try {
-        const s = await decryptObj(my.key, data);
+        const s = await decryptObj(my.dataKey, data);
         if (session !== my) return;
         if (forecast) { forecast.real = migrate(s); saveLocal(); toast("Deine echten Noten wurden auf einem anderen Gerät geändert"); }
         else {
@@ -3052,8 +3299,8 @@ async function flush() {
   if (writing) { again = true; return; }
   writing = true; setSync("saving");
   try {
-    const p = await encryptObj(my.key, st);
-    await ref.set({ v: 1, updatedAt: st.updatedAt || 0, iv: p.iv, ct: p.ct });
+    const p = await encryptObj(my.dataKey, st);
+    await ref.set({ v: my.pw ? 2 : 1, updatedAt: st.updatedAt || 0, iv: p.iv, ct: p.ct });
     if (session === my) setSync("synced");
   } catch (err) {
     if (err && err.code === "invalid_argument") { noWrite = true; setSync("readonly"); }
@@ -3065,8 +3312,8 @@ async function flush() {
 
 // Start: gemerkten Code verwenden oder Anmeldung zeigen
 (async () => {
-  const saved = readLS(LS_SESSION);
-  if (saved) { try { await login(saved, true, true); return; } catch (e) { if (!e || !e.offline) removeLS(LS_SESSION); } }
+  const saved = readSaved();
+  if (saved) { try { await login(saved.c, true, true, null, saved.k); return; } catch (e) { if (!e || !e.offline) removeLS(LS_SESSION); if (e && e.needPw) { ui.loginPw = true; ui.loginError = e.message; } } }
   updateHeader(); render();
 })();
 
