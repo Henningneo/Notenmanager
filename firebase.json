@@ -9,6 +9,7 @@
       "weiterleitung/**",
       "**/.*",
       "**/*.txt",
+      "**/*.log",
       "**/node_modules/**"
     ],
     "headers": [
