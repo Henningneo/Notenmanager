@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Notenmanager ist umgezogen</title>
+<noscript><meta http-equiv="refresh" content="0; url=https://notenmanager-eabe2.web.app/"></noscript>
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #f3f6fb; color: #1b2433; margin: 0; padding: 24px; }
+  main { max-width: 520px; margin: 12vh auto 0; background: #fff; border-radius: 14px; padding: 28px; box-shadow: 0 2px 12px rgba(0,0,0,.06); }
+  h1 { font-size: 1.3rem; margin: 0 0 12px; }
+  p { line-height: 1.5; margin: 0 0 12px; }
+  a.btn { display: inline-block; background: #2563eb; color: #fff; text-decoration: none; padding: 10px 16px; border-radius: 10px; font-weight: 600; }
+  small { color: #5b6575; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Der Notenmanager ist umgezogen</h1>
+  <p>Die neue Adresse ist <strong>notenmanager-eabe2.web.app</strong>. Du wirst gleich weitergeleitet.</p>
+  <p>Deine Noten sind sicher gespeichert. Melde dich auf der neuen Adresse einfach einmal mit deinem Code an, dann ist alles wieder da.</p>
+  <p><a class="btn" id="go" href="https://notenmanager-eabe2.web.app/">Zum Notenmanager</a></p>
+  <p><small>Falls du die App auf dem Handy installiert hattest: Installiere sie auf der neuen Adresse neu und lösche die alte.</small></p>
+</main>
+<script>
+(function () {
+  var NEU = "https://notenmanager-eabe2.web.app/";
+  var rest = location.pathname.replace(/^\/Notenmanager\/?/i, "").replace(/(^|\/)index\.html$/, "$1");
+  if (!/^(beta\/?)?$/.test(rest)) rest = rest.indexOf("beta") === 0 ? "beta/" : "";
+  var ziel = NEU + rest + location.search + location.hash;
+  document.getElementById("go").href = ziel;
+  var weiter = function () { location.replace(ziel); };
+  var t = setTimeout(weiter, 1500);
+  try {
+    var jobs = [];
+    if ("serviceWorker" in navigator) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }));
+    if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }));
+    Promise.all(jobs).then(function () { clearTimeout(t); weiter(); }, function () { clearTimeout(t); weiter(); });
+  } catch (e) { clearTimeout(t); weiter(); }
+})();
+</script>
+</body>
+</html>
