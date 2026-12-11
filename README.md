@@ -1,6 +1,6 @@
 # Notenmanager
 
-Notenmanager für das bayerische Gymnasium, als einzelne Webseite (`index.html`) über GitHub Pages. Unter Optionen umschaltbar:
+Notenmanager für das bayerische Gymnasium, als einzelne Webseite (`index.html`). Sie wird über Firebase Hosting ausgeliefert (https://notenmanager-eabe2.web.app), bis zum Umzug zusätzlich über GitHub Pages. Unter Optionen umschaltbar:
 
 - Oberstufe (G9, Qualifikationsphase, Punkte 0 bis 15, Abitur)
 - Unter- und Mittelstufe (Klasse 5 bis 11, Noten 1 bis 6, Rechnung nach § 28 GSO, Vorrücken nach §§ 30 bis 33 GSO)
@@ -24,3 +24,12 @@ Unter https://henningneo.github.io/Notenmanager/beta/ läuft eine Testversion f�
 - Anmeldung mit denselben Codes, aber eigene Testdaten: eigenes Firestore-Dokument (`nm/` + Prüfsumme von `nm-doc-beta:` + Code) und eigene Schlüssel im Browser-Speicher (`notenmanager-beta-…`). Die normale Version wird nicht verändert.
 - Eigener Service Worker (`beta/sw.js`, Cache `nmbeta-v…`). Der Service Worker der normalen Version lässt `/beta/` in Ruhe.
 - Die Codeliste ist geteilt: Änderungen im Admin-Bereich der Beta gelten auch für die normale Version.
+
+## Firebase Hosting
+
+- `firebase.json` und `.firebaserc` legen fest, was hochgeladen wird (ohne README, Regeln, `weiterleitung/`, versteckte Dateien und `.txt`).
+- `.github/workflows/firebase-hosting.yml` veröffentlicht bei jedem Push nach `main` automatisch. Dafür muss das Repo-Secret `FIREBASE_SERVICE_ACCOUNT` gesetzt sein (JSON-Schlüssel eines Dienstkontos mit den Rollen „Firebase Hosting Admin“ und „API Keys Viewer“). Ohne Secret wird der Schritt übersprungen.
+
+## Alte Adresse (GitHub Pages)
+
+`weiterleitung/` enthält die Seiten, die nach dem Umzug unter https://henningneo.github.io/Notenmanager/ liegen: Sie leiten auf die neue Adresse weiter (die Beta auf `/beta/`) und ersetzen die alten Service Worker durch einen, der sich selbst abmeldet. Veröffentlicht wird das von Hand über den Workflow „Pages-Weiterleitung“, nachdem unter Settings → Pages als Quelle „GitHub Actions“ gewählt wurde.
